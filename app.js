@@ -185,9 +185,9 @@ function instrumentView() {
       <div class="actions">${admin()
         ? button('编辑仪器', 'instrument', item.id) + button('删除仪器', 'archive', item.id, 'danger')
         : item.status === 'available' && allowed
-          ? button('预约', 'new-booking', item.id, 'primary')
+          ? button('选择时段并预约', 'new-booking', item.id, 'primary')
           : `<small>${allowed ? '当前无法预约' : '尚未获得预约权限'}</small>`}
-        ${button('查看占用', 'schedule', item.id)}
+        ${button('查看日程', 'schedule', item.id)}
       </div>
     </article>`;
   }).join('');
@@ -278,56 +278,244 @@ function renderEditor(focus = false) {
     const selected = editor.instrument || booking?.instrument_id || '';
     const ownerId = booking?.student_id || profile.id;
     const machines = activeInstruments().filter(item => item.status === 'available' && canBook(ownerId, item.id));
-    title = editing ? (booking ? '修改预约' : '预约仪器') : '查看占用';
+    title = booking ? '修改预约' : '预约仪器';
     if (editing) {
       content = `<label class="full">仪器 *<select name="instrument" required>
         ${options([['', '请选择仪器'], ...machines.map(item => [item.id, item.name])], selected)}
       </select></label>
-      <label>开始时间 *<input name="start" type="datetime-local" required value="${booking ? localInput(booking.starts_at) : ''}"></label>
-      <label>结束时间 *<input name="end" type="datetime-local" required value="${booking ? localInput(booking.ends_at) : ''}"></label>
-      <div class="schedule full-field"><p>选择开始时间后可查看当天占用。</p></div>`;
+      ${calendarMarkup(true)}
+      <fieldset class="booking-times full-field">
+        <legend>确认预约时间</legend>
+        <div class="booking-time-fields">
+          <label>开始时间 *<input name="start" type="datetime-local" required value="${booking ? localInput(booking.starts_at) : ''}"></label>
+          <label>结束时间 *<input name="end" type="datetime-local" required value="${booking ? localInput(booking.ends_at) : ''}"></label>
+        </div>
+        <p class="subtle" data-selection role="status">可点选上方时段，也可直接输入时间。</p>
+      </fieldset>`;
     } else {
       const machine = instruments.find(row => row.id === selected);
-      title = `占用时段 · ${escape(machine.name)}`;
-      content = `<label>查看日期<input name="day" type="date" required value="${localInput(Date.now()).slice(0, 10)}"></label>
-      <div class="schedule full-field"><p>正在读取…</p></div>`;
+      title = `预约日程 · ${escape(machine.name)}`;
+      content = calendarMarkup(false);
     }
   }
+  const submitLabel = { booking: editor.id ? '保存修改' : '确认预约', instrument: '保存', permission: '保存' };
   container.innerHTML = `<section class="panel edit"><h2 tabindex="-1">${title}</h2>
     <form data-form="${editor.kind}">
       <div class="fields">${content}</div>
-      <div class="actions">${editor.kind === 'schedule' ? '' : '<button class="primary">保存</button>'}
+      <div class="actions">${editor.kind === 'schedule' ? '' : `<button class="primary">${submitLabel[editor.kind]}</button>`}
         ${button('关闭', 'close-editor')}</div>
       <p class="form-error" role="alert" hidden></p>
     </form></section>`;
   if (focus) container.querySelector('h2').focus();
   const form = container.querySelector('form');
-  if (['schedule', 'booking'].includes(editor.kind)) updateSchedule(form);
+  if (['schedule', 'booking'].includes(editor.kind)) {
+    const original = editor.id && editor.kind === 'booking' ? bookings.find(row => row.id === editor.id) : null;
+    initializeCalendar(form, editor.instrument, original);
+  }
 }
 
-const scheduleRequests = new WeakMap();
-async function updateSchedule(form) {
-  const box = form.querySelector('.schedule');
-  const fields = new FormData(form);
-  const id = editor.kind === 'schedule' ? editor.instrument : fields.get('instrument');
-  const day = fields.get('day') || fields.get('start')?.slice(0, 10);
-  const request = Symbol();
-  scheduleRequests.set(form, request);
-  if (!day || !id) {
-    box.innerHTML = '<p>请选择仪器和日期查看占用。</p>';
+function calendarMarkup(editable) {
+  return `<section class="booking-calendar full-field" aria-label="仪器预约日历">
+    <div class="calendar-toolbar">
+      <div><h3>仪器预约日历</h3><p class="calendar-week-label" data-week-label></p></div>
+      <div class="calendar-navigation">
+        <button type="button" data-calendar="previous">上周</button>
+        <button type="button" data-calendar="today">今天</button>
+        <button type="button" data-calendar="next">下周</button>
+        <input name="calendar_date" type="date" aria-label="跳到指定日期">
+      </div>
+    </div>
+    <div class="calendar-days" data-week-days role="group" aria-label="选择日期"></div>
+    <div class="calendar-detail ${editable ? 'with-picker' : ''}">
+      <section class="calendar-agenda">
+        <div class="calendar-agenda-header">
+          <h3 data-day-heading></h3>
+          <button type="button" class="calendar-reload" data-calendar="reload">刷新</button>
+        </div>
+        <div data-agenda role="status"></div>
+      </section>
+      ${editable ? `<section class="calendar-picker">
+        <div class="calendar-picker-header">
+          <div><h3>快捷选时</h3><p class="subtle">08:00–22:00，可在下方手动填写其他时间。</p></div>
+          <label>快捷时长<select name="duration">
+            ${options([['30', '30 分钟'], ['60', '1 小时'], ['90', '1.5 小时'], ['120', '2 小时']], '60')}
+          </select></label>
+        </div>
+        <div data-slots></div>
+      </section>` : ''}
+    </div>
+  </section>`;
+}
+
+const calendars = new WeakMap();
+const weekNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+function shiftDay(day, offset) {
+  const date = new Date(day + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function firstDayOfWeek(day) {
+  const offset = (new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7;
+  return shiftDay(day, -offset);
+}
+
+function clock(minutes) {
+  const hour = String(Math.floor(minutes / 60)).padStart(2, '0');
+  const minute = String(minutes % 60).padStart(2, '0');
+  return `${hour}:${minute}`;
+}
+
+function initializeCalendar(form, instrument, original) {
+  const day = form.elements.start?.value.slice(0, 10) || localInput(Date.now()).slice(0, 10);
+  calendars.set(form, { day, instrument, original, week: null });
+  loadCalendar(form);
+  renderSelection(form);
+}
+
+function loadCalendar(form, force = false) {
+  const state = calendars.get(form);
+  const instrument = form.elements.instrument?.value ?? state.instrument;
+  const first = firstDayOfWeek(state.day);
+  if (!force && state.week?.instrument === instrument && state.week.first === first) {
+    renderCalendar(form);
     return;
   }
-  box.innerHTML = '<p>正在读取占用时段…</p>';
-  try {
-    const rows = await rpc('lab_busy_times', { p_instrument: id, p_day: day });
-    if (scheduleRequests.get(form) !== request) return;
-    box.innerHTML = rows.length
-      ? `<p>${escape(day)} 的占用时段</p><ul>${rows.map(row => `<li>${dateLabel(row.starts_at)} 至 ${dateLabel(row.ends_at)}</li>`).join('')}</ul>`
-      : `<p>${escape(day)} 暂无占用。</p>`;
-  } catch (error) {
-    if (scheduleRequests.get(form) === request) box.textContent = readableError(error);
-  }
+  const days = weekNames.map((_, index) => shiftDay(first, index));
+  const week = { instrument, first, days, results: new Map() };
+  state.week = week;
+  renderCalendar(form);
+  if (!instrument) return;
+
+  Promise.all(days.map(async day => {
+    try {
+      const rows = await rpc('lab_busy_times', { p_instrument: instrument, p_day: day });
+      week.results.set(day, {
+        times: rows.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)).map(row => {
+          const original = state.original;
+          const isOriginal = original?.instrument_id === instrument &&
+            Date.parse(original.starts_at) === Date.parse(row.starts_at) &&
+            Date.parse(original.ends_at) === Date.parse(row.ends_at);
+          return { start: localInput(row.starts_at), end: localInput(row.ends_at), isOriginal };
+        }),
+      });
+    } catch (error) {
+      week.results.set(day, { error: readableError(error) });
+    }
+  })).then(() => {
+    if (form.isConnected && state.week === week) renderCalendar(form);
+  });
 }
+
+function renderCalendar(form) {
+  const { day, week } = calendars.get(form);
+  const today = localInput(Date.now()).slice(0, 10);
+  const dayButtons = form.querySelector('[data-week-days]');
+  const focusedDay = dayButtons.contains(document.activeElement) ? document.activeElement.dataset.day : '';
+  form.elements.calendar_date.value = day;
+  form.querySelector('[data-week-label]').textContent = `${week.first} 至 ${week.days[6]}`;
+  dayButtons.innerHTML = week.days.map((date, index) => {
+    const result = week.results.get(date);
+    const status = !week.instrument ? '—' : result?.error ? '未读取' : result
+      ? result.times.length ? `${result.times.length} 段占用` : '无占用' : '读取中';
+    return `<button type="button" class="calendar-day" data-calendar="day" data-day="${date}"
+      aria-pressed="${date === day}" ${date === today ? 'aria-current="date"' : ''}>
+      <span class="calendar-day-name">${weekNames[index]}${date === today ? ' · 今天' : ''}</span>
+      <strong>${date.slice(5).replace('-', '/')}</strong><small>${status}</small>
+    </button>`;
+  }).join('');
+  if (focusedDay) dayButtons.querySelector(`[data-day="${focusedDay}"]`)?.focus({ preventScroll: true });
+
+  form.querySelector('[data-day-heading]').textContent = `${day.slice(5).replace('-', '月')}日占用`;
+  const result = week.results.get(day);
+  const agenda = form.querySelector('[data-agenda]');
+  if (!week.instrument || result?.error || !result) {
+    agenda.innerHTML = `<p class="subtle">${!week.instrument ? '请先选择仪器。' :
+      result?.error ? escape(result.error) : '正在读取本周占用…'}</p>`;
+  } else {
+    agenda.innerHTML = result.times.length ? `<ul class="calendar-busy-list">${result.times.map(time => {
+      const start = time.start.slice(0, 10) < day ? '00:00' : time.start.slice(11);
+      const end = time.end.slice(0, 10) > day ? '24:00' : time.end.slice(11);
+      return `<li><span>${start}–${end}</span><small>${time.isOriginal ? '原预约' : '已占用'}</small></li>`;
+    }).join('')}</ul>` : '<p class="subtle">当天暂无占用。</p>';
+  }
+  renderSlots(form);
+}
+
+function renderSlots(form) {
+  const box = form.querySelector('[data-slots]');
+  if (!box) return;
+  const { day, week } = calendars.get(form);
+  const result = week.results.get(day);
+  const focusedSlot = box.contains(document.activeElement) ? document.activeElement.dataset.slot : '';
+  const now = localInput(Date.now());
+  if (!week.instrument || !result || result.error || day < now.slice(0, 10)) {
+    const message = !week.instrument || !result ? '选择仪器并等待日程读取。' :
+      result.error ? '点击刷新后可重新查看可用时段。' : '这一天已经过去。';
+    box.innerHTML = `<p class="calendar-empty">${message}</p>`;
+    return;
+  }
+
+  const duration = Number(form.elements.duration.value);
+  const startInput = form.elements.start.value;
+  const endInput = form.elements.end.value;
+  const groups = [['上午', 8, 12], ['下午', 12, 18], ['晚上', 18, 22]];
+  box.innerHTML = `<div class="slot-groups">${groups.map(([label, first, last]) => {
+    const buttons = [];
+    for (let minutes = first * 60; minutes < last * 60 && minutes + duration <= 22 * 60; minutes += 30) {
+      const start = `${day}T${clock(minutes)}`;
+      const end = `${day}T${clock(minutes + duration)}`;
+      if (start <= now || result.times.some(time => !time.isOriginal && start < time.end && end > time.start)) continue;
+      const selected = start === startInput && end === endInput;
+      buttons.push(`<button type="button" data-calendar="slot" data-slot="${minutes}" aria-pressed="${selected}"
+        aria-label="${clock(minutes)} 至 ${clock(minutes + duration)}">${clock(minutes)}</button>`);
+    }
+    return `<div class="slot-group"><h4>${label}</h4><div class="slot-buttons">
+      ${buttons.join('') || '<small>无可选时段</small>'}
+    </div></div>`;
+  }).join('')}</div>`;
+  if (focusedSlot) box.querySelector(`[data-slot="${focusedSlot}"]`)?.focus({ preventScroll: true });
+}
+
+function renderSelection(form) {
+  const summary = form.querySelector('[data-selection]');
+  if (!summary) return;
+  const start = form.elements.start.value;
+  const end = form.elements.end.value;
+  if (!start || !end) {
+    summary.textContent = '可点选上方时段，也可直接输入时间。';
+    return;
+  }
+  summary.textContent = end > start
+    ? `已选 ${start.replace('T', ' ')} 至 ${end.replace('T', ' ')}`
+    : '结束时间须晚于开始时间。';
+}
+
+app.addEventListener('click', event => {
+  const target = event.target.closest('[data-calendar]');
+  if (!target || pendingAction) return;
+  const { calendar, day, slot } = target.dataset;
+  const form = target.form;
+  const state = calendars.get(form);
+
+  if (calendar === 'slot') {
+    const start = Number(slot);
+    const end = start + Number(form.elements.duration.value);
+    form.elements.start.value = `${state.day}T${clock(start)}`;
+    form.elements.end.value = `${state.day}T${clock(end)}`;
+    form.querySelector('.form-error').hidden = true;
+    renderSelection(form);
+    renderSlots(form);
+    return;
+  }
+  if (calendar === 'today') state.day = localInput(Date.now()).slice(0, 10);
+  if (calendar === 'day') state.day = day;
+  if (calendar === 'previous' || calendar === 'next') {
+    state.day = shiftDay(state.day, calendar === 'previous' ? -7 : 7);
+  }
+  loadCalendar(form, calendar === 'reload');
+});
 
 async function refresh() {
   const version = ++dataGeneration;
@@ -487,8 +675,18 @@ app.addEventListener('change', event => {
     dashboard();
     return;
   }
-  const form = event.target.form;
-  if (form && ['schedule', 'booking'].includes(form.dataset.form)) updateSchedule(form);
+  const input = event.target;
+  const form = input.form;
+  const calendar = calendars.get(form);
+  if (!calendar) return;
+  if (input.name === 'duration') {
+    renderSlots(form);
+    return;
+  }
+  if (input.name === 'calendar_date' && /^\d{4}-\d{2}-\d{2}$/.test(input.value)) calendar.day = input.value;
+  if (input.name === 'start' && input.value) calendar.day = input.value.slice(0, 10);
+  loadCalendar(form);
+  renderSelection(form);
 });
 
 app.addEventListener('submit', async event => {
@@ -538,16 +736,23 @@ app.addEventListener('submit', async event => {
       } else if (kind === 'permission') {
         await rpc('lab_set_permission', { p_student: editor.id, p_instrument: values.instrument, p_allow: values.allow === 'yes' });
       } else {
+        if (values.end <= values.start) throw new Error('结束时间须晚于开始时间。');
         await rpc('lab_save_booking', {
           p_booking: editor.id || null, p_instrument: values.instrument, p_start: values.start, p_end: values.end,
         });
+        if (!editor.id) {
+          tab = 'bookings';
+          filter = 'upcoming';
+        }
       }
       await afterSave({ instrument: '仪器已保存。', permission: '预约权限已更新。', booking: '预约已保存。' }[kind]);
     }
   } catch (error) {
     if (form.isConnected) {
-      errorBox.textContent = readableError(error);
+      const message = readableError(error);
+      errorBox.textContent = message;
       errorBox.hidden = false;
+      if (kind === 'booking' && message.includes('已被占用')) loadCalendar(form, true);
     } else display(readableError(error), true);
   } finally {
     submit.disabled = false;
