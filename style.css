@@ -267,3 +267,149 @@ dialog::backdrop { background: #142b29a0; }
   .instrument-table thead tr > :last-child { background: #e8f1eb; }
   .instrument-table tbody tr:nth-child(even) > :last-child { background: #f8fbf9; }
 }
+
+/* Account screens */
+body:has(.auth-layout) {
+  background: radial-gradient(ellipse at 22% 5%, #eff5fc 0%, transparent 62%), #f5f7fb;
+}
+body:has(.auth-layout) .topbar { border-color: #dbe4ee; }
+body:has(.auth-layout) .brand { color: #142f5a; }
+.page:has(.auth-layout) {
+  display: flex;
+  flex-direction: column;
+  width: min(1060px, calc(100% - 2rem));
+  min-height: calc(100svh - 68px);
+  padding-block: clamp(1.2rem, 4vw, 3.75rem);
+}
+#app:has(.auth-layout) { width: 100%; margin-block: auto; }
+.auth-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 540px;
+  background: #fff;
+  border: 1px solid #dbe5ef;
+  border-radius: 22px;
+  box-shadow: 0 24px 60px -28px #16335d52;
+  overflow: hidden;
+  color: #192e4c;
+}
+.auth-brand-panel {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: clamp(1.7rem, 5vw, 4rem);
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 20% 12%, #284b7d 0%, transparent 62%),
+    linear-gradient(153deg, #162f5c, #0b2348);
+}
+.auth-brand-panel::before, .auth-brand-panel::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.auth-brand-panel::before {
+  inset: 0;
+  background-image:
+    linear-gradient(#b7d4ff14 1px, transparent 1px),
+    linear-gradient(90deg, #b7d4ff14 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: linear-gradient(135deg, #000 20%, transparent 82%);
+}
+.auth-brand-panel::after {
+  width: 68%;
+  aspect-ratio: 1;
+  right: -29%;
+  bottom: -37%;
+  border: 1px solid #aacdf13d;
+  border-radius: 50%;
+  box-shadow: 0 0 0 26px #aacdf113, 0 0 0 52px #aacdf10d, 0 0 0 78px #aacdf108;
+}
+.auth-group-image {
+  display: block;
+  width: min(100%, 436px);
+  height: auto;
+  border-radius: 6px;
+  box-shadow: 0 16px 42px -14px #07182faa;
+}
+.auth-content {
+  width: 100%;
+  max-width: 530px;
+  align-self: center;
+  justify-self: center;
+  min-width: 0;
+  padding: clamp(1.65rem, 4vw, 3.5rem);
+}
+.auth-university-image {
+  display: block;
+  width: min(100%, 205px);
+  height: auto;
+  margin: -.7rem 0 .75rem;
+}
+.auth-content h1 {
+  margin-bottom: .9rem;
+  color: #182e53;
+  font-size: clamp(1.5rem, 3vw, 2.02rem);
+  letter-spacing: -.02em;
+}
+.auth-content h1:focus { outline-offset: 5px; }
+.auth-description {
+  color: #4d6077;
+  margin-bottom: 1.05rem;
+  font-size: .89rem;
+}
+.auth-content form:not([data-form="signup"]) .fields { grid-template-columns: minmax(0, 1fr); }
+.auth-content .fields { gap: .84rem .85rem; margin-block: .9rem 1.12rem; }
+.auth-content label { font-size: .87rem; font-weight: 650; }
+.auth-content input, .auth-content select {
+  min-height: 46px;
+  min-width: 0;
+  border-radius: 9px;
+  border-color: #bacadc;
+  padding: .65rem .75rem;
+  color: #192e4c;
+  background: #fbfcfe;
+}
+.auth-content input:focus, .auth-content select:focus {
+  border-color: #315d98;
+  outline: 2px solid #315d98;
+  outline-offset: 1px;
+  background: #fff;
+}
+.auth-content .auth-submit {
+  width: 100%;
+  min-height: 46px;
+  border-color: #183b6b;
+  background: #183b6b;
+  font-weight: 700;
+}
+.auth-content .auth-submit:hover { border-color: #0f2d56; background: #0f2d56; }
+.auth-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .3rem .85rem;
+  margin-top: .55rem;
+}
+.auth-links button {
+  border: 0;
+  padding: .3rem .1rem;
+  min-height: 42px;
+  color: #1e508a;
+  background: transparent;
+  font-size: .9rem;
+}
+.auth-links button:hover { text-decoration: underline; }
+.auth-links button:focus-visible { outline-offset: 2px; }
+@media (max-width: 740px) {
+  .auth-layout { grid-template-columns: minmax(0, 1fr); border-radius: 16px; min-height: 0; }
+  .auth-brand-panel { padding: 1.2rem 1.5rem; }
+  .auth-group-image { width: min(100%, 285px); }
+  .auth-brand-panel::after { bottom: -85%; }
+  .auth-content { padding: 1.4rem clamp(1rem, 5vw, 2.25rem) 1.5rem; }
+  .auth-university-image { width: 165px; margin: -.45rem 0 .5rem; }
+}

@@ -4,6 +4,7 @@ const app = document.querySelector('#app');
 const account = document.querySelector('#account');
 const notice = document.querySelector('#notice');
 const config = window.LAB_CONFIG;
+const siteName = '李剑锋课题组仪器预约';
 const labelStatus = { available: '可预约', maintenance: '维护中', unavailable: '停用' };
 const positions = ['博士', '硕士', '博后', '科研助理', '本科生'].map(value => [value, value]);
 const studentFields = [
@@ -135,40 +136,49 @@ function canBook(studentId, instrumentId) {
   return permissions.some(row => row.student_id === studentId && row.instrument_id === instrumentId);
 }
 
+function authLayout(heading, content) {
+  return `<section class="auth-layout" aria-labelledby="auth-heading">
+    <div class="auth-brand-panel">
+      <img class="auth-group-image" src="./assets/li-group.jpg" alt="Li Group 李剑锋课题组" width="684" height="307">
+    </div>
+    <div class="auth-content">
+      <img class="auth-university-image" src="./assets/xiamen-university.jpg" alt="厦门大学 Xiamen University" width="757" height="329">
+      <h1 id="auth-heading" tabindex="-1">${heading}</h1>
+      ${content}
+    </div>
+  </section>`;
+}
+
 function loginForm() {
   const signup = authView === 'signup';
   const reset = authView === 'reset';
   const heading = signup ? '学生注册' : reset ? '找回密码' : '登录仪器预约系统';
   const submit = signup ? '注册' : reset ? '发送重置邮件' : '登录';
   account.innerHTML = '';
-  app.innerHTML = `<section class="panel auth">
-    <h1>${heading}</h1>
-    ${signup ? '<p class="subtle">填写组内资料。老师核对身份后会为你开通指定仪器的预约权限。预约后，你的姓名、联系电话和隶属小组会显示在预约日历上，所有已登录的学生和管理员都可以查看。</p>' : ''}
+  app.innerHTML = authLayout(heading, `
+    ${signup ? '<p class="auth-description">老师核对身份后会为你开通指定仪器的预约权限。预约后，你的姓名、联系电话和隶属小组会显示在预约日历上，所有已登录的学生和管理员都可以查看。</p>' : ''}
     <form data-form="${authView}">
       <div class="fields">
         <label>邮箱 *<input name="email" type="email" autocomplete="email" required></label>
         ${reset ? '' : `<label>密码 *<input name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" ${signup ? 'minlength="8"' : ''} required></label>`}
         ${signup ? studentFields.map(definition => field(definition)).join('') : ''}
       </div>
-      <div class="actions">
-        <button class="primary">${submit}</button>
+      <button class="primary auth-submit">${submit}</button>
+      <p class="form-error" role="alert" hidden></p>
+      <div class="auth-links">
         ${authView !== 'login' ? button('返回登录', 'login') : button('学生注册', 'signup') + button('忘记密码', 'reset')}
       </div>
-      <p class="form-error" role="alert" hidden></p>
-    </form>
-  </section>`;
+    </form>`);
 }
 
 function passwordForm() {
   account.innerHTML = button('退出', 'logout');
-  app.innerHTML = `<section class="panel auth">
-    <h1>设置新密码</h1>
+  app.innerHTML = authLayout('设置新密码', `
     <form data-form="password">
       <div class="fields"><label>新密码 *<input name="password" required type="password" minlength="8" autocomplete="new-password"></label></div>
-      <button class="primary">保存密码</button>
+      <button class="primary auth-submit">保存密码</button>
       <p class="form-error" role="alert" hidden></p>
-    </form>
-  </section>`;
+    </form>`);
 }
 
 function facts(items) {
@@ -748,6 +758,7 @@ document.addEventListener('click', async event => {
   if (['login', 'signup', 'reset'].includes(action)) {
     authView = action;
     loginForm();
+    document.querySelector('#auth-heading').focus();
     return;
   }
   if (['archive', 'delete-student', 'cancel-booking'].includes(action)) {
@@ -904,9 +915,8 @@ app.addEventListener('submit', async event => {
 
 function start() {
   app.removeAttribute('aria-busy');
-  const name = config?.siteName || '课题组仪器预约';
-  document.title = name;
-  document.querySelector('#brand').textContent = name;
+  document.title = siteName;
+  document.querySelector('#brand').textContent = siteName;
   if (!config?.projectUrl?.startsWith('https://') || config.projectUrl.includes('YOUR_PROJECT_REF')
     || !config?.publishableKey?.startsWith('sb_publishable_') || config.publishableKey.includes('REPLACE_ME')) {
     app.innerHTML = '<section class="panel auth"><h1>连接 Supabase</h1><p>按部署说明填写 config.js 中的 Project URL 和 Publishable key 后，刷新网页。</p></section>';
