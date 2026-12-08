@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, "Microsoft YaHei", "PingFang SC", sans-serif;
+  color: #162e2d;
+  background: #f4f7f5;
+  font-synthesis: none;
+  font-size: 16px;
+  --line: #cddbd5;
+  --accent: #155948;
+  --muted: #49615b;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+.wrap { width: min(1080px, calc(100% - 2rem)); margin-inline: auto; }
+.topbar { background: #fff; border-bottom: 1px solid var(--line); }
+.topbar-inner { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; padding-block: .65rem; }
+.brand { color: var(--accent); font-weight: 750; text-decoration: none; }
+.account, .actions, .tabs { display: flex; gap: .55rem; align-items: center; flex-wrap: wrap; }
+.page { padding-block: clamp(1.3rem, 4vw, 3rem); }
+.auth { max-width: 710px; margin-inline: auto; }
+.panel, .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: clamp(1rem, 3vw, 1.75rem); }
+.edit { scroll-margin-top: 1rem; margin-block: 1.2rem; }
+h1, h2, h3, p { margin: 0 0 .75rem; overflow-wrap: anywhere; }
+h1 { font-size: clamp(1.65rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -.025em; }
+h2 { font-size: 1.24rem; }
+h3 { font-size: 1.05rem; }
+p, li { line-height: 1.55; }
+.subtle, small { color: var(--muted); }
+.tabs { margin: 1.2rem 0 1.5rem; }
+button, input, select, textarea { font: inherit; }
+button { color: var(--accent); background: #fff; border: 1px solid #8faea2; padding: .55rem .9rem; min-height: 42px; border-radius: 8px; cursor: pointer; }
+button:hover { background: #e9f4ee; }
+button:disabled { opacity: .55; cursor: wait; }
+button.primary, button[aria-current="page"] { color: #fff; background: var(--accent); border-color: var(--accent); }
+button.primary:hover, button[aria-current="page"]:hover { background: #104737; }
+button.danger { color: #a12f32; border-color: #dcb3b4; }
+:focus-visible { outline: 3px solid #357ead; outline-offset: 3px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: .9rem; margin-block: 1rem; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem 1rem; margin-block: .9rem 1rem; }
+label { display: grid; gap: .35rem; font-weight: 620; }
+label.full { grid-column: 1 / -1; }
+input, textarea, select { color: inherit; width: 100%; min-width: 0; padding: .58rem .65rem; min-height: 42px; border: 1px solid #8faea2; border-radius: 7px; background: #fff; }
+textarea { min-height: 90px; resize: vertical; }
+.card h2 { margin-bottom: .5rem; }
+.card .actions { margin-top: 1rem; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .3rem .75rem; margin: .65rem 0; }
+dt { color: var(--muted); }
+dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pill { display: inline-block; border-radius: 20px; padding: .23rem .65rem; font-size: .88rem; background: #e8f2ed; color: #175843; }
+.pill.muted { background: #edf0ef; color: #4a5956; }
+#notice { border: 1px solid #a7cabb; border-radius: 10px; background: #e5f4eb; padding: .8rem 1rem; margin-bottom: 1rem; overflow-wrap: anywhere; }
+#notice.error { color: #871c25; border-color: #e2b1b6; background: #fff0f1; }
+.form-error, dialog .error { color: #971d28; margin-top: .65rem; }
+.stack { display: grid; gap: .65rem; margin-top: 1rem; }
+.list-row { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.list-row p { margin-bottom: .2rem; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: .7rem; flex-wrap: wrap; }
+.section-head h2 { margin: 0; }
+.schedule { margin: .8rem 0 0; padding: .75rem 1rem; border-left: 3px solid #9fbbad; background: #f4f7f5; }
+.schedule p { margin: 0; }
+.schedule ul { margin: .3rem 0; padding-left: 1.4rem; }
+dialog { width: min(92vw, 450px); color: inherit; border: 1px solid var(--line); padding: 1.3rem; border-radius: 14px; }
+dialog::backdrop { background: #142b29a0; }
+@media (max-width: 560px) {
+  .fields { grid-template-columns: minmax(0, 1fr); }
+  .account { font-size: .9rem; }
+  .wrap { width: calc(100% - 1.25rem); }
+}
+
+.full-field { grid-column: 1 / -1; }
