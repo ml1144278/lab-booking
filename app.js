@@ -301,6 +301,13 @@ function dashboard() {
   renderEditor();
 }
 
+function bookingInstrumentDetails(item) {
+  return [
+    ['规格型号', item.model], ['存放地点', item.location], ['隶属小组', item.group_name],
+    ['管理员', item.manager], ['联系电话', item.phone],
+  ].map(([label, value]) => [label, value || '未填写']);
+}
+
 function renderEditor(focus = false) {
   const container = document.querySelector('#editor');
   if (!container) return;
@@ -332,8 +339,12 @@ function renderEditor(focus = false) {
     title = booking ? '修改预约' : '预约仪器';
     if (editing) {
       content = `<label class="full">仪器 *<select name="instrument" required>
-        ${options([['', '请选择仪器'], ...machines.map(item => [item.id, item.name])], selected)}
+        ${options([['', '请选择仪器'], ...machines.map(item => {
+          const details = bookingInstrumentDetails(item).map(([label, value]) => `${label}：${value}`);
+          return [item.id, [item.name, ...details].join(' ｜ ')];
+        })], selected)}
       </select></label>
+      <div class="full-field" data-instrument-details hidden></div>
       ${calendarMarkup(true)}
       <fieldset class="booking-times full-field">
         <legend>确认预约时间</legend>
@@ -344,8 +355,7 @@ function renderEditor(focus = false) {
         <p class="subtle" data-selection role="status">可点选上方时段，也可直接输入时间。</p>
       </fieldset>`;
     } else {
-      const machine = instruments.find(row => row.id === selected);
-      title = `预约日程 · ${escape(machine.name)}`;
+      title = '查看日程';
       content = calendarMarkup(false);
     }
   }
@@ -366,9 +376,9 @@ function renderEditor(focus = false) {
 }
 
 function calendarMarkup(editable) {
-  return `<section class="booking-calendar full-field" aria-label="仪器预约日历">
+  return `<section class="booking-calendar full-field" aria-labelledby="calendar-instrument-name">
     <div class="calendar-toolbar">
-      <div><h3>仪器预约日历</h3><p class="calendar-week-label" data-week-label></p></div>
+      <div><h3 id="calendar-instrument-name"></h3><p class="calendar-week-label" data-week-label></p></div>
       <div class="calendar-navigation">
         <button type="button" data-calendar="previous">上周</button>
         <button type="button" data-calendar="today">今天</button>
@@ -426,6 +436,15 @@ function initializeCalendar(form, instrument, original) {
 async function loadCalendar(form, force = false) {
   const state = calendars.get(form);
   const instrument = form.elements.instrument?.value ?? state.instrument;
+  if (state.week?.instrument !== instrument) {
+    const item = instruments.find(row => row.id === instrument);
+    form.querySelector('#calendar-instrument-name').textContent = item?.name || '请选择仪器';
+    const details = form.querySelector('[data-instrument-details]');
+    if (details) {
+      details.hidden = !item;
+      details.innerHTML = item ? facts(bookingInstrumentDetails(item)) : '';
+    }
+  }
   const first = firstDayOfWeek(state.day);
   if (!force && state.week?.instrument === instrument && state.week.first === first) {
     renderCalendar(form);
