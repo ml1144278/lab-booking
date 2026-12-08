@@ -116,13 +116,15 @@ function activeInstruments() {
   return instruments.filter(item => !item.archived_at);
 }
 
-function localInput(value) {
+function localInput(value, includeSeconds = false) {
   const parts = new Intl.DateTimeFormat('sv-SE', {
     timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    ...(includeSeconds ? { second: '2-digit' } : {}),
   }).formatToParts(new Date(value));
   const get = type => parts.find(part => part.type === type).value;
-  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+  const suffix = includeSeconds ? `:${get('second')}` : '';
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}${suffix}`;
 }
 
 function dateLabel(value) {
@@ -141,7 +143,7 @@ function loginForm() {
   account.innerHTML = '';
   app.innerHTML = `<section class="panel auth">
     <h1>${heading}</h1>
-    ${signup ? '<p class="subtle">填写组内资料。老师核对身份后会为你开通指定仪器的预约权限。</p>' : ''}
+    ${signup ? '<p class="subtle">填写组内资料。老师核对身份后会为你开通指定仪器的预约权限。预约后，你的姓名、联系电话和隶属小组会显示在预约日历上，所有已登录的学生和管理员都可以查看。</p>' : ''}
     <form data-form="${authView}">
       <div class="fields">
         <label>邮箱 *<input name="email" type="email" autocomplete="email" required></label>
@@ -174,25 +176,74 @@ function facts(items) {
     `<dt>${label}</dt><dd>${escape(value)}</dd>`).join('')}</dl>`;
 }
 
-function instrumentView() {
-  const cards = activeInstruments().map(item => {
-    const allowed = canBook(profile.id, item.id);
-    const state = item.status === 'available' ? '' : 'muted';
-    return `<article class="card">
-      <h2>${escape(item.name)}</h2><span class="pill ${state}">${labelStatus[item.status]}</span>
-      ${facts([['型号', item.model], ['地点', item.location], ['小组', item.group_name],
-        ['管理员', item.manager], ['联系电话', item.phone], ['备注', item.notes]])}
-      <div class="actions">${admin()
-        ? button('编辑仪器', 'instrument', item.id) + button('删除仪器', 'archive', item.id, 'danger')
-        : item.status === 'available' && allowed
-          ? button('选择时段并预约', 'new-booking', item.id, 'primary')
-          : `<small>${allowed ? '当前无法预约' : '尚未获得预约权限'}</small>`}
-        ${button('查看日程', 'schedule', item.id)}
-      </div>
-    </article>`;
+const directoryColumns = [
+  ['number', '序号'], ['name', '仪器名称'], ['model', '规格型号'], ['location', '存放地点'],
+  ['group_name', '隶属小组'], ['manager', '管理员'], ['phone', '联系电话'],
+  ['status', '当前状态'], ['notes', '其他备注'],
+];
+const directoryCollator = new Intl.Collator('zh-Hans-CN-u-co-pinyin', { numeric: true, sensitivity: 'base' });
+let directorySort = { key: 'number', ascending: true };
+
+function instrumentTable() {
+  const active = activeInstruments();
+  if (!active.length) return '<p class="panel">暂无仪器。</p>';
+  const { key, ascending } = directorySort;
+  const rows = active.map((item, index) => ({ item, number: index + 1 }));
+  if (key === 'number') {
+    if (!ascending) rows.reverse();
+  } else {
+    const value = row => key === 'status' ? labelStatus[row.item.status] : row.item[key];
+    rows.sort((left, right) => {
+      const a = value(left);
+      const b = value(right);
+      if (!a || !b) return Number(!a) - Number(!b) || left.number - right.number;
+      const order = directoryCollator.compare(a, b);
+      return (ascending ? order : -order) || left.number - right.number;
+    });
+  }
+  const headings = directoryColumns.map(([column, label]) => {
+    const current = column === key;
+    const indicator = current ? (ascending ? '↑' : '↓') : '↕';
+    const sort = current ? ` aria-sort="${ascending ? 'ascending' : 'descending'}"` : '';
+    return `<th scope="col"${sort}><button type="button" data-action="sort-instruments" data-id="${column}">
+      ${label} <span aria-hidden="true">${indicator}</span>
+    </button></th>`;
   }).join('');
+  const body = rows.map(({ item, number }) => {
+    const allowed = canBook(profile.id, item.id);
+    const available = item.status === 'available';
+    const actions = admin()
+      ? button('编辑', 'instrument', item.id) + button('删除', 'archive', item.id, 'danger')
+      : (available && allowed ? button('预约', 'new-booking', item.id, 'primary')
+        : `<small>${allowed ? '当前不可预约' : '未获预约权限'}</small>`);
+    const cells = directoryColumns.map(([column]) => {
+      if (column === 'number') return `<td>${number}</td>`;
+      if (column === 'name') return `<th scope="row">${escape(item.name)}</th>`;
+      if (column === 'status') return `<td><span class="pill ${available ? '' : 'muted'}">${labelStatus[item.status]}</span></td>`;
+      return `<td${column === 'notes' ? ' class="directory-notes"' : ''}>${escape(item[column] || '—')}</td>`;
+    }).join('');
+    return `<tr>${cells}<td><div class="directory-actions">${actions}${button('日程', 'schedule', item.id)}</div></td></tr>`;
+  }).join('');
+  return `<div class="directory-scroll" tabindex="0" role="region" aria-label="仪器详细列表">
+    <table class="instrument-table" aria-label="仪器详细列表">
+      <thead><tr>${headings}<th scope="col">操作</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>
+  </div>`;
+}
+
+function instrumentView() {
   return `${admin() ? `<div class="actions">${button('录入仪器', 'instrument', '', 'primary')}</div>` : ''}
-    ${cards ? `<div class="grid">${cards}</div>` : '<p class="panel">暂无仪器。</p>'}`;
+    <div id="instrument-directory">${instrumentTable()}</div>`;
+}
+
+function sortInstruments(key) {
+  const directory = document.querySelector('#instrument-directory');
+  const left = directory.querySelector('.directory-scroll').scrollLeft;
+  directorySort = { key, ascending: key !== directorySort.key || !directorySort.ascending };
+  directory.innerHTML = instrumentTable();
+  directory.querySelector('.directory-scroll').scrollLeft = left;
+  directory.querySelector(`[data-id="${key}"]`).focus({ preventScroll: true });
 }
 
 function bookingView() {
@@ -287,8 +338,8 @@ function renderEditor(focus = false) {
       <fieldset class="booking-times full-field">
         <legend>确认预约时间</legend>
         <div class="booking-time-fields">
-          <label>开始时间 *<input name="start" type="datetime-local" required value="${booking ? localInput(booking.starts_at) : ''}"></label>
-          <label>结束时间 *<input name="end" type="datetime-local" required value="${booking ? localInput(booking.ends_at) : ''}"></label>
+          <label>开始时间 *<input name="start" type="datetime-local" min="1900-01-01T00:00" max="9998-12-31T23:59" required value="${booking ? localInput(booking.starts_at) : ''}"></label>
+          <label>结束时间 *<input name="end" type="datetime-local" min="1900-01-01T00:00" max="9998-12-31T23:59" required value="${booking ? localInput(booking.ends_at) : ''}"></label>
         </div>
         <p class="subtle" data-selection role="status">可点选上方时段，也可直接输入时间。</p>
       </fieldset>`;
@@ -322,33 +373,29 @@ function calendarMarkup(editable) {
         <button type="button" data-calendar="previous">上周</button>
         <button type="button" data-calendar="today">今天</button>
         <button type="button" data-calendar="next">下周</button>
-        <input name="calendar_date" type="date" aria-label="跳到指定日期">
+        <input name="calendar_date" type="date" min="1900-01-01" max="9998-12-31" aria-label="跳到指定日期">
       </div>
     </div>
     <div class="calendar-days" data-week-days role="group" aria-label="选择日期"></div>
-    <div class="calendar-detail ${editable ? 'with-picker' : ''}">
-      <section class="calendar-agenda">
-        <div class="calendar-agenda-header">
-          <h3 data-day-heading></h3>
-          <button type="button" class="calendar-reload" data-calendar="reload">刷新</button>
+    <div class="calendar-detail">
+      <div class="hour-heading">
+        <h3 data-day-heading></h3>
+        <div class="calendar-navigation">
+          ${editable ? '<button type="button" data-calendar="clear">清除所选</button>' : ''}
+          <button type="button" data-calendar="reload">刷新</button>
         </div>
-        <div data-agenda role="status"></div>
-      </section>
-      ${editable ? `<section class="calendar-picker">
-        <div class="calendar-picker-header">
-          <div><h3>快捷选时</h3><p class="subtle">08:00–22:00，可在下方手动填写其他时间。</p></div>
-          <label>快捷时长<select name="duration">
-            ${options([['30', '30 分钟'], ['60', '1 小时'], ['90', '1.5 小时'], ['120', '2 小时']], '60')}
-          </select></label>
-        </div>
-        <div data-slots></div>
-      </section>` : ''}
+      </div>
+      ${editable ? '<p class="hour-help">点一个空白格选 1 小时，可再点另一格或拖选连续时段。</p>' : ''}
+      <p class="hour-message" data-hour-message role="status" hidden></p>
+      <div class="hour-grid" data-hours role="group" aria-label="全天 24 小时时段"></div>
     </div>
   </section>`;
 }
 
 const calendars = new WeakMap();
 const weekNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const hoursOfDay = Array.from({ length: 24 }, (_, hour) => hour);
+let hourDrag = null;
 
 function shiftDay(day, offset) {
   const date = new Date(day + 'T00:00:00Z');
@@ -361,20 +408,22 @@ function firstDayOfWeek(day) {
   return shiftDay(day, -offset);
 }
 
-function clock(minutes) {
-  const hour = String(Math.floor(minutes / 60)).padStart(2, '0');
-  const minute = String(minutes % 60).padStart(2, '0');
-  return `${hour}:${minute}`;
+function hourLabel(hour) {
+  return String(hour).padStart(2, '0') + ':00';
+}
+
+function hourBoundary(day, hour) {
+  return hour === 24 ? `${shiftDay(day, 1)}T00:00` : `${day}T${hourLabel(hour)}`;
 }
 
 function initializeCalendar(form, instrument, original) {
   const day = form.elements.start?.value.slice(0, 10) || localInput(Date.now()).slice(0, 10);
-  calendars.set(form, { day, instrument, original, week: null });
+  calendars.set(form, { day, instrument, original, week: null, anchor: null, slots: [], suppressClick: false });
   loadCalendar(form);
   renderSelection(form);
 }
 
-function loadCalendar(form, force = false) {
+async function loadCalendar(form, force = false) {
   const state = calendars.get(form);
   const instrument = form.elements.instrument?.value ?? state.instrument;
   const first = firstDayOfWeek(state.day);
@@ -382,30 +431,33 @@ function loadCalendar(form, force = false) {
     renderCalendar(form);
     return;
   }
-  const days = weekNames.map((_, index) => shiftDay(first, index));
-  const week = { instrument, first, days, results: new Map() };
+  const week = { instrument, first, days: weekNames.map((_, index) => shiftDay(first, index)), times: null, error: '' };
   state.week = week;
+  state.anchor = null;
   renderCalendar(form);
   if (!instrument) return;
 
-  Promise.all(days.map(async day => {
-    try {
-      const rows = await rpc('lab_busy_times', { p_instrument: instrument, p_day: day });
-      week.results.set(day, {
-        times: rows.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)).map(row => {
-          const original = state.original;
-          const isOriginal = original?.instrument_id === instrument &&
-            Date.parse(original.starts_at) === Date.parse(row.starts_at) &&
-            Date.parse(original.ends_at) === Date.parse(row.ends_at);
-          return { start: localInput(row.starts_at), end: localInput(row.ends_at), isOriginal };
-        }),
-      });
-    } catch (error) {
-      week.results.set(day, { error: readableError(error) });
-    }
-  })).then(() => {
-    if (form.isConnected && state.week === week) renderCalendar(form);
-  });
+  try {
+    const rows = await rpc('lab_calendar_week', { p_instrument: instrument, p_week_start: first });
+    week.times = rows.map(row => {
+      const original = state.original;
+      const isOriginal = original?.instrument_id === instrument &&
+        Date.parse(original.starts_at) === Date.parse(row.starts_at) &&
+        Date.parse(original.ends_at) === Date.parse(row.ends_at);
+      return { start: localInput(row.starts_at, true), end: localInput(row.ends_at, true), isOriginal, contact: row.contact };
+    });
+  } catch (error) {
+    week.error = error.code === 'PGRST202' || error.code === '42883'
+      ? '日历查询尚未启用，请联系管理员运行日历更新脚本。' : readableError(error);
+  }
+  if (form.isConnected && state.week === week) renderCalendar(form);
+}
+
+function updateHourMessage(form, message = '', error = false) {
+  const status = form.querySelector('[data-hour-message]');
+  status.hidden = !message;
+  status.textContent = message;
+  status.classList.toggle('error', error);
 }
 
 function renderCalendar(form) {
@@ -416,9 +468,9 @@ function renderCalendar(form) {
   form.elements.calendar_date.value = day;
   form.querySelector('[data-week-label]').textContent = `${week.first} 至 ${week.days[6]}`;
   dayButtons.innerHTML = week.days.map((date, index) => {
-    const result = week.results.get(date);
-    const status = !week.instrument ? '—' : result?.error ? '未读取' : result
-      ? result.times.length ? `${result.times.length} 段占用` : '无占用' : '读取中';
+    const count = week.times?.filter(time => time.end > hourBoundary(date, 0) + ':00' && time.start < hourBoundary(date, 24) + ':00').length;
+    const status = !week.instrument ? '—' : week.error ? '未读取' :
+      count === undefined ? '读取中' : count ? `${count} 段占用` : '无占用';
     return `<button type="button" class="calendar-day" data-calendar="day" data-day="${date}"
       aria-pressed="${date === day}" ${date === today ? 'aria-current="date"' : ''}>
       <span class="calendar-day-name">${weekNames[index]}${date === today ? ' · 今天' : ''}</span>
@@ -426,56 +478,56 @@ function renderCalendar(form) {
     </button>`;
   }).join('');
   if (focusedDay) dayButtons.querySelector(`[data-day="${focusedDay}"]`)?.focus({ preventScroll: true });
-
-  form.querySelector('[data-day-heading]').textContent = `${day.slice(5).replace('-', '月')}日占用`;
-  const result = week.results.get(day);
-  const agenda = form.querySelector('[data-agenda]');
-  if (!week.instrument || result?.error || !result) {
-    agenda.innerHTML = `<p class="subtle">${!week.instrument ? '请先选择仪器。' :
-      result?.error ? escape(result.error) : '正在读取本周占用…'}</p>`;
-  } else {
-    agenda.innerHTML = result.times.length ? `<ul class="calendar-busy-list">${result.times.map(time => {
-      const start = time.start.slice(0, 10) < day ? '00:00' : time.start.slice(11);
-      const end = time.end.slice(0, 10) > day ? '24:00' : time.end.slice(11);
-      return `<li><span>${start}–${end}</span><small>${time.isOriginal ? '原预约' : '已占用'}</small></li>`;
-    }).join('')}</ul>` : '<p class="subtle">当天暂无占用。</p>';
-  }
-  renderSlots(form);
+  form.querySelector('[data-day-heading]').textContent = `${day.slice(5).replace('-', '月')}日 · 全天时段`;
+  const message = !week.instrument ? '请选择仪器。' : week.error ||
+    (!week.times ? '正在读取时段…' : '');
+  updateHourMessage(form, message, Boolean(week.error));
+  renderHours(form);
 }
 
-function renderSlots(form) {
-  const box = form.querySelector('[data-slots]');
-  if (!box) return;
-  const { day, week } = calendars.get(form);
-  const result = week.results.get(day);
-  const focusedSlot = box.contains(document.activeElement) ? document.activeElement.dataset.slot : '';
-  const now = localInput(Date.now());
-  if (!week.instrument || !result || result.error || day < now.slice(0, 10)) {
-    const message = !week.instrument || !result ? '选择仪器并等待日程读取。' :
-      result.error ? '点击刷新后可重新查看可用时段。' : '这一天已经过去。';
-    box.innerHTML = `<p class="calendar-empty">${message}</p>`;
-    return;
-  }
+function contactMarkup(time, slot) {
+  const displayTime = value => value.endsWith(':00') ? value.slice(11, 16) : value.slice(11);
+  const from = time.start > slot.start + ':00' ? displayTime(time.start) : hourLabel(slot.hour);
+  const to = time.end < slot.end + ':00' ? displayTime(time.end) : hourLabel(slot.hour + 1);
+  const details = time.contact;
+  return `<span class="hour-reservation">
+    <span class="hour-reservation-time">${from}–${to}${time.isOriginal ? ' · 原预约' : ''}</span>
+    ${details ? `<strong class="hour-name">${escape(details.name)}</strong>
+      <span class="hour-contact">电话 ${escape(details.phone)}</span>
+      <span class="hour-group">小组 ${escape(details.group)}</span>`
+      : '<span>已预约</span>'}
+  </span>`;
+}
 
-  const duration = Number(form.elements.duration.value);
-  const startInput = form.elements.start.value;
-  const endInput = form.elements.end.value;
-  const groups = [['上午', 8, 12], ['下午', 12, 18], ['晚上', 18, 22]];
-  box.innerHTML = `<div class="slot-groups">${groups.map(([label, first, last]) => {
-    const buttons = [];
-    for (let minutes = first * 60; minutes < last * 60 && minutes + duration <= 22 * 60; minutes += 30) {
-      const start = `${day}T${clock(minutes)}`;
-      const end = `${day}T${clock(minutes + duration)}`;
-      if (start <= now || result.times.some(time => !time.isOriginal && start < time.end && end > time.start)) continue;
-      const selected = start === startInput && end === endInput;
-      buttons.push(`<button type="button" data-calendar="slot" data-slot="${minutes}" aria-pressed="${selected}"
-        aria-label="${clock(minutes)} 至 ${clock(minutes + duration)}">${clock(minutes)}</button>`);
-    }
-    return `<div class="slot-group"><h4>${label}</h4><div class="slot-buttons">
-      ${buttons.join('') || '<small>无可选时段</small>'}
-    </div></div>`;
-  }).join('')}</div>`;
-  if (focusedSlot) box.querySelector(`[data-slot="${focusedSlot}"]`)?.focus({ preventScroll: true });
+function renderHours(form) {
+  const state = calendars.get(form);
+  const { day, week } = state;
+  const grid = form.querySelector('[data-hours]');
+  const focused = grid.contains(document.activeElement) ? document.activeElement.dataset.hour : undefined;
+  const now = localInput(Date.now());
+  const editable = form.dataset.form === 'booking';
+  const startInput = form.elements.start?.value;
+  const endInput = form.elements.end?.value;
+  state.slots = hoursOfDay.map(hour => {
+    const start = hourBoundary(day, hour);
+    const end = hourBoundary(day, hour + 1);
+    const reservations = week.times?.filter(time => time.start < end + ':00' && time.end > start + ':00') || [];
+    const selectable = editable && Boolean(week.times) && start > now && reservations.every(time => time.isOriginal);
+    const selected = selectable && start >= startInput && end <= endInput;
+    return { hour, start, end, reservations, selectable, selected };
+  });
+  grid.innerHTML = state.slots.map(slot => {
+    const range = `${hourLabel(slot.hour)}–${hourLabel(slot.hour + 1)}`;
+    const busy = slot.reservations.length > 0;
+    const type = busy ? 'hour-booked' : slot.start <= now || !week.times ? 'hour-inactive' : 'hour-open';
+    const className = `hour-cell ${type}`;
+    const rangeMarkup = `<span class="hour-range">${range}</span>`;
+    const reservations = slot.reservations.map(time => contactMarkup(time, slot)).join('');
+    if (slot.selectable) return `<button type="button" class="${className}" data-calendar="hour" data-hour="${slot.hour}"
+      aria-pressed="${slot.selected}" ${busy ? '' : `aria-label="${range}，可预约"`}>${rangeMarkup}${reservations}</button>`;
+    return `<div class="${className}" data-hour="${slot.hour}">${rangeMarkup}${reservations}</div>`;
+  }).join('');
+  if (focused !== undefined) grid.querySelector(`button[data-hour="${focused}"]`)?.focus({ preventScroll: true });
 }
 
 function renderSelection(form) {
@@ -492,23 +544,50 @@ function renderSelection(form) {
     : '结束时间须晚于开始时间。';
 }
 
+function hourRange(state, from, to) {
+  return state.slots.slice(Math.min(from, to), Math.max(from, to) + 1);
+}
+
+function selectHourRange(form, from, to) {
+  const state = calendars.get(form);
+  const range = hourRange(state, from, to);
+  if (!range.length || range.some(slot => !slot.selectable)) {
+    updateHourMessage(form, '所选区域包含已占用或已过的时段，请选一段连续的空白格。', true);
+    return false;
+  }
+  form.elements.start.value = range[0].start;
+  form.elements.end.value = range.at(-1).end;
+  form.querySelector('.form-error').hidden = true;
+  updateHourMessage(form);
+  renderSelection(form);
+  renderHours(form);
+  return true;
+}
+
 app.addEventListener('click', event => {
-  const target = event.target.closest('[data-calendar]');
+  const target = event.target.closest('button[data-calendar]');
   if (!target || pendingAction) return;
-  const { calendar, day, slot } = target.dataset;
+  const { calendar, day, hour } = target.dataset;
   const form = target.form;
   const state = calendars.get(form);
 
-  if (calendar === 'slot') {
-    const start = Number(slot);
-    const end = start + Number(form.elements.duration.value);
-    form.elements.start.value = `${state.day}T${clock(start)}`;
-    form.elements.end.value = `${state.day}T${clock(end)}`;
-    form.querySelector('.form-error').hidden = true;
-    renderSelection(form);
-    renderSlots(form);
+  if (calendar === 'hour') {
+    if (state.suppressClick) return;
+    const current = Number(hour);
+    const anchor = state.anchor;
+    if (selectHourRange(form, anchor ?? current, current)) state.anchor = anchor === null ? current : null;
     return;
   }
+  if (calendar === 'clear') {
+    state.anchor = null;
+    form.elements.start.value = '';
+    form.elements.end.value = '';
+    updateHourMessage(form);
+    renderSelection(form);
+    renderHours(form);
+    return;
+  }
+  state.anchor = null;
   if (calendar === 'today') state.day = localInput(Date.now()).slice(0, 10);
   if (calendar === 'day') state.day = day;
   if (calendar === 'previous' || calendar === 'next') {
@@ -517,6 +596,49 @@ app.addEventListener('click', event => {
   loadCalendar(form, calendar === 'reload');
 });
 
+app.addEventListener('pointerdown', event => {
+  const target = event.target.closest('button[data-calendar="hour"]');
+  if (!target || pendingAction || event.button !== 0 || event.pointerType === 'touch') return;
+  const hour = Number(target.dataset.hour);
+  hourDrag = { id: event.pointerId, form: target.form, start: hour, end: hour, moved: false };
+});
+
+document.addEventListener('pointermove', event => {
+  if (!hourDrag || hourDrag.id !== event.pointerId || !hourDrag.form.isConnected) return;
+  const cell = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-hour]');
+  if (!cell || !hourDrag.form.contains(cell)) return;
+  const end = Number(cell.dataset.hour);
+  if (end === hourDrag.end) return;
+  hourDrag.end = end;
+  hourDrag.moved = true;
+  const state = calendars.get(hourDrag.form);
+  const range = hourRange(state, hourDrag.start, end);
+  const valid = range.every(slot => slot.selectable);
+  for (const node of hourDrag.form.querySelectorAll('[data-hour]')) {
+    const active = range.some(slot => slot.hour === Number(node.dataset.hour));
+    node.classList.toggle('hour-preview', active && valid);
+    node.classList.toggle('hour-invalid', active && !valid);
+  }
+});
+
+function finishHourDrag(event) {
+  if (!hourDrag || hourDrag.id !== event.pointerId) return;
+  const drag = hourDrag;
+  hourDrag = null;
+  if (!drag.moved || !drag.form.isConnected) return;
+  const state = calendars.get(drag.form);
+  for (const node of drag.form.querySelectorAll('.hour-preview, .hour-invalid')) {
+    node.classList.remove('hour-preview', 'hour-invalid');
+  }
+  if (event.type === 'pointercancel') return;
+  state.suppressClick = true;
+  if (selectHourRange(drag.form, drag.start, drag.end)) state.anchor = null;
+  setTimeout(() => { state.suppressClick = false; }, 0);
+}
+
+document.addEventListener('pointerup', finishHourDrag);
+document.addEventListener('pointercancel', finishHourDrag);
+
 async function refresh() {
   const version = ++dataGeneration;
   const [machines, reservations, grants, people, timezone] = await Promise.all([
@@ -524,7 +646,7 @@ async function refresh() {
     rpc('lab_timezone'),
   ]);
   if (version !== dataGeneration || !profile || recovery) return;
-  instruments = machines.sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'));
+  instruments = machines.sort((left, right) => directoryCollator.compare(left.name, right.name) || left.id.localeCompare(right.id));
   bookings = reservations.sort((left, right) => Date.parse(right.starts_at) - Date.parse(left.starts_at));
   permissions = grants;
   students = people.filter(item => item.role === 'student').sort((left, right) => left.student_number.localeCompare(right.student_number));
@@ -613,6 +735,10 @@ document.addEventListener('click', async event => {
     confirmation(action, id);
     return;
   }
+  if (action === 'sort-instruments') {
+    sortInstruments(id);
+    return;
+  }
   if (action === 'tab') {
     tab = id;
     editor = null;
@@ -679,12 +805,9 @@ app.addEventListener('change', event => {
   const form = input.form;
   const calendar = calendars.get(form);
   if (!calendar) return;
-  if (input.name === 'duration') {
-    renderSlots(form);
-    return;
-  }
-  if (input.name === 'calendar_date' && /^\d{4}-\d{2}-\d{2}$/.test(input.value)) calendar.day = input.value;
-  if (input.name === 'start' && input.value) calendar.day = input.value.slice(0, 10);
+  calendar.anchor = null;
+  if (input.name === 'calendar_date' && input.value && input.validity.valid) calendar.day = input.value;
+  if (input.name === 'start' && input.value && input.validity.valid) calendar.day = input.value.slice(0, 10);
   loadCalendar(form);
   renderSelection(form);
 });
